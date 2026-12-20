@@ -1803,7 +1803,6 @@ export interface Subject {
   applicableGrades: string | null;
   applicableSections: string | null;
   createdAt: Date | null;
-  updatedAt: Date | null;
   teacherAssignments?: Array<{
     teacher: { id: string; name: string };
   }>;
@@ -1915,9 +1914,7 @@ export async function updateSubject(
       }
     }
 
-    const updateData: Partial<typeof subjects.$inferInsert> = {
-      updatedAt: new Date(),
-    };
+    const updateData: Partial<typeof subjects.$inferInsert> = {};
 
     if (data.name !== undefined) updateData.name = data.name;
     if (data.code !== undefined) updateData.code = data.code;
