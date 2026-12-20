@@ -24,7 +24,7 @@ interface UseDiscordRPCReturn {
   updatePresence: (data: DiscordPresenceData) => Promise<void>;
   updateActivityPreset: (activity: SchoolActivity, customDetails?: string) => Promise<void>;
   clearPresence: () => Promise<void>;
-  checkConnection: () => Promise<void>;
+  checkConnection: () => Promise<boolean>;
 }
 
 /**

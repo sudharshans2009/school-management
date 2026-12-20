@@ -62,7 +62,7 @@ export function DashboardLayout({
       if (!session?.user?.id) return 0;
       const { getUnreadCount } = await import("@/actions/notifications");
       const result = await getUnreadCount(session.user.id);
-      return result.success ? result.data : 0;
+      return result.success ? (result.data ?? 0) : 0;
     },
     enabled: !!session,
     refetchInterval: 30 * 1000, // Refetch every 30 seconds for real-time updates

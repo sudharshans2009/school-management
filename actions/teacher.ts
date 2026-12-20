@@ -160,10 +160,14 @@ export interface HomeworkSubmission {
 export interface ExamItem {
   id: string;
   name: string;
+  examType: string;
   examDate: string;
   duration: number | null;
   totalMarks: number;
-  isFinalized: boolean | null;
+  passingMarks: number | null;
+  isFinalized: boolean;
+  academicYear: string;
+  term: string | null;
   createdAt: string;
   classroom: {
     id: string;
@@ -174,6 +178,7 @@ export interface ExamItem {
   subject: {
     id: string;
     name: string;
+    code: string;
   };
   gradedCount: number;
   totalStudents: number;
@@ -184,6 +189,9 @@ export interface ExamGrade {
   examId: string;
   studentId: string;
   marksObtained: number;
+  grade: string | null;
+  percentage: number | null;
+  isAbsent: boolean;
   remarks?: string;
   gradedAt: string;
   student: {
@@ -814,6 +822,7 @@ export async function getClassroomStudents(classroomId: string): Promise<
   Array<{
     id: string;
     rollNumber: string;
+    admissionNumber: string;
     user: { name: string; email: string };
   }>
 > {
@@ -826,6 +835,7 @@ export async function getClassroomStudents(classroomId: string): Promise<
     return studentsList.map((s) => ({
       id: s.id,
       rollNumber: s.rollNumber,
+      admissionNumber: s.admissionNumber,
       user: {
         name: s.user.name,
         email: s.user.email,
@@ -885,10 +895,14 @@ export async function getTeacherExams(teacherId: string): Promise<ExamItem[]> {
         return {
           id: exam.id,
           name: exam.name,
+          examType: exam.examType,
           examDate: exam.examDate.toISOString(),
           duration: exam.duration,
           totalMarks: exam.totalMarks,
-          isFinalized: exam.isFinalized,
+          passingMarks: exam.passingMarks,
+          isFinalized: exam.isFinalized ?? false,
+          academicYear: exam.academicYear,
+          term: exam.term,
           createdAt: exam.createdAt?.toISOString() || "",
           classroom: {
             id: exam.classroom.id,
@@ -899,6 +913,7 @@ export async function getTeacherExams(teacherId: string): Promise<ExamItem[]> {
           subject: {
             id: exam.subject?.id || "",
             name: exam.subject?.name || "Unknown",
+            code: exam.subject?.code || "",
           },
           gradedCount: gradeData?.count || 0,
           totalStudents: studentData?.count || 0,
@@ -963,6 +978,9 @@ export async function getExamGrades(examId: string): Promise<ExamGrade[]> {
       examId: g.examId,
       studentId: g.studentId,
       marksObtained: parseFloat(g.marksObtained),
+      grade: g.grade,
+      percentage: g.percentage ? parseFloat(g.percentage) : null,
+      isAbsent: g.isAbsent ?? false,
       remarks: g.remarks || undefined,
       gradedAt: g.uploadedAt?.toISOString() || "",
       student: {

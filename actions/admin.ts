@@ -16,8 +16,10 @@ import {
   homeworkSubmissions,
   teacherAssignments,
   students,
+  exams,
+  houseEnum,
 } from "@/database/schema";
-import { eq, and, gte, lte, desc, sql, inArray, count } from "drizzle-orm";
+import { eq, and, gte, lte, desc, sql, inArray, count, type SQL } from "drizzle-orm";
 import { hashPassword } from "@/lib/helpers";
 import { auth } from "@/lib/auth/main";
 import { headers } from "next/headers";
@@ -2060,12 +2062,16 @@ export async function getAllExams(filters?: {
         },
       })
       .from(exams)
-      .leftJoin(subjects, eq(exams.subjectId, subjects.id))
-      .leftJoin(classrooms, eq(exams.classroomId, classrooms.id))
+      .innerJoin(subjects, eq(exams.subjectId, subjects.id))
+      .innerJoin(classrooms, eq(exams.classroomId, classrooms.id))
       .where(conditions.length > 0 ? and(...conditions) : undefined)
       .orderBy(desc(exams.examDate));
 
-    return examsList as Exam[];
+    return examsList.map((exam) => ({
+      ...exam,
+      examDate: exam.examDate.toISOString(),
+      isFinalized: exam.isFinalized ?? false,
+    }));
   } catch (error) {
     console.error("Error fetching exams:", error);
     throw new Error("Failed to fetch exams");
@@ -2088,7 +2094,7 @@ export async function createExamAdmin(data: {
   instructions?: string;
   academicYear: string;
   term?: string;
-}): Promise<{ success: boolean; exam?: Exam; error?: string }> {
+}): Promise<{ success: boolean; error?: string }> {
   try {
     const session = await auth.api.getSession({
       headers: await headers(),
@@ -2098,14 +2104,14 @@ export async function createExamAdmin(data: {
       return { success: false, error: "Unauthorized" };
     }
 
-    const [newExam] = await db
+    await db
       .insert(exams)
       .values({
         name: data.name,
         examType: data.examType as never,
         subjectId: data.subjectId,
         classroomId: data.classroomId,
-        examDate: data.examDate,
+        examDate: new Date(data.examDate),
         totalMarks: data.totalMarks,
         passingMarks: data.passingMarks || null,
         duration: data.duration || null,
@@ -2114,10 +2120,10 @@ export async function createExamAdmin(data: {
         isFinalized: false,
         academicYear: data.academicYear,
         term: data.term || null,
-      })
-      .returning();
+        createdBy: session.user.id,
+      });
 
-    return { success: true, exam: newExam as Exam };
+    return { success: true };
   } catch (error) {
     console.error("Error creating exam:", error);
     return { success: false, error: "Failed to create exam" };
@@ -2156,7 +2162,7 @@ export async function updateExam(
 
     if (data.name !== undefined) updateData.name = data.name;
     if (data.examType !== undefined) updateData.examType = data.examType as never;
-    if (data.examDate !== undefined) updateData.examDate = data.examDate;
+    if (data.examDate !== undefined) updateData.examDate = new Date(data.examDate);
     if (data.totalMarks !== undefined) updateData.totalMarks = data.totalMarks;
     if (data.passingMarks !== undefined) updateData.passingMarks = data.passingMarks;
     if (data.duration !== undefined) updateData.duration = data.duration;
@@ -2209,9 +2215,8 @@ export interface TimetableEntry {
   endTime: string;
   room: string | null;
   sessionType: string | null;
-  isActive: boolean;
+  isActive: boolean | null;
   createdAt: Date | null;
-  updatedAt: Date | null;
   classroom: { id: string; name: string };
   subject: { id: string; name: string };
   teacher: { id: string; name: string };
@@ -2251,7 +2256,7 @@ export async function getTimetable(classroomId?: string): Promise<TimetableEntry
     }
 
     const entries = await query;
-    return entries as TimetableEntry[];
+    return entries;
   } catch (error) {
     console.error("Error fetching timetable:", error);
     throw new Error("Failed to fetch timetable");
@@ -2271,7 +2276,7 @@ export async function createTimetableEntry(data: {
   endTime: string;
   room?: string;
   sessionType?: string;
-}): Promise<{ success: boolean; entry?: TimetableEntry; error?: string }> {
+}): Promise<{ success: boolean; error?: string }> {
   try {
     const session = await auth.api.getSession({
       headers: await headers(),
@@ -2294,7 +2299,7 @@ export async function createTimetableEntry(data: {
       return { success: false, error: "Period slot already occupied" };
     }
 
-    const [newEntry] = await db
+    await db
       .insert(timetable)
       .values({
         classroomId: data.classroomId,
@@ -2307,10 +2312,9 @@ export async function createTimetableEntry(data: {
         room: data.room || null,
         sessionType: data.sessionType as never || null,
         isActive: true,
-      })
-      .returning();
+      });
 
-    return { success: true, entry: newEntry as TimetableEntry };
+    return { success: true };
   } catch (error) {
     console.error("Error creating timetable entry:", error);
     return { success: false, error: "Failed to create timetable entry" };
@@ -2340,9 +2344,7 @@ export async function updateTimetableEntry(
       return { success: false, error: "Unauthorized" };
     }
 
-    const updateData: Partial<typeof timetable.$inferInsert> = {
-      updatedAt: new Date(),
-    };
+    const updateData: Partial<typeof timetable.$inferInsert> = {};
 
     if (data.subjectId !== undefined) updateData.subjectId = data.subjectId;
     if (data.teacherId !== undefined) updateData.teacherId = data.teacherId;
@@ -2381,5 +2383,232 @@ export async function deleteTimetableEntry(
   } catch (error) {
     console.error("Error deleting timetable entry:", error);
     return { success: false, error: "Failed to delete timetable entry" };
+  }
+}
+
+// ============================================
+// STUDENT MANAGEMENT
+// ============================================
+
+export async function getAllStudents(): Promise<any[]> {
+  try {
+    const session = await auth.api.getSession({
+      headers: await headers(),
+    });
+
+    if (!session?.user || session.user.role !== "admin") {
+      throw new Error("Unauthorized");
+    }
+
+    const allStudents = await db.query.students.findMany({
+      with: {
+        user: true,
+        classroom: true,
+      },
+      orderBy: (students, { asc }) => [asc(students.rollNumber)],
+    });
+
+    return allStudents;
+  } catch (error) {
+    console.error("Error fetching students:", error);
+    throw error;
+  }
+}
+
+export async function createStudent(data: {
+  email: string;
+  name: string;
+  phone?: string;
+  address?: string;
+  password: string;
+  classroomId?: string;
+  rollNumber: string;
+  admissionNumber: string;
+  dateOfBirth: string;
+  bloodGroup?: string;
+  house?: string;
+  admissionDate?: string;
+}): Promise<{ success: boolean; error?: string; data?: any }> {
+  try {
+    const session = await auth.api.getSession({
+      headers: await headers(),
+    });
+
+    if (!session?.user || session.user.role !== "admin") {
+      return { success: false, error: "Unauthorized" };
+    }
+
+    // Check if email already exists
+    const existing = await db.query.users.findFirst({
+      where: eq(users.email, data.email),
+    });
+
+    if (existing) {
+      return { success: false, error: "Email already exists" };
+    }
+
+    const house = houseEnum.enumValues.find((value) => value === data.house);
+    if (data.house && !house) {
+      return { success: false, error: "Invalid house" };
+    }
+
+    const passwordHash = await hashPassword(data.password);
+
+    // Create user
+    const [newUser] = await db
+      .insert(users)
+      .values({
+        email: data.email,
+        name: data.name,
+        phone: data.phone || null,
+        address: data.address || null,
+        role: "student",
+        passwordHash,
+        emailVerified: false,
+      })
+      .returning();
+
+    // Create student
+    const [newStudent] = await db
+      .insert(students)
+      .values({
+        userId: newUser.id,
+        classroomId: data.classroomId || null,
+        rollNumber: data.rollNumber,
+        admissionNumber: data.admissionNumber,
+        dateOfBirth: new Date(data.dateOfBirth),
+        bloodGroup: data.bloodGroup || null,
+        house: house || null,
+        admissionDate: data.admissionDate
+          ? new Date(data.admissionDate)
+          : new Date(),
+      })
+      .returning();
+
+    // Update classroom strength if classroom assigned
+    if (data.classroomId) {
+      await db
+        .update(classrooms)
+        .set({
+          currentStrength: sql`${classrooms.currentStrength} + 1`,
+        })
+        .where(eq(classrooms.id, data.classroomId));
+    }
+
+    return { success: true, data: { ...newStudent, user: newUser } };
+  } catch (error) {
+    console.error("Error creating student:", error);
+    return { success: false, error: "Failed to create student" };
+  }
+}
+
+export async function updateStudent(
+  id: string,
+  data: {
+    email?: string;
+    name?: string;
+    phone?: string;
+    address?: string;
+    classroomId?: string;
+    rollNumber?: string;
+    bloodGroup?: string;
+    house?: string;
+  },
+): Promise<{ success: boolean; error?: string; data?: any }> {
+  try {
+    const session = await auth.api.getSession({
+      headers: await headers(),
+    });
+
+    if (!session?.user || session.user.role !== "admin") {
+      return { success: false, error: "Unauthorized" };
+    }
+
+    const student = await db.query.students.findFirst({
+      where: eq(students.id, id),
+    });
+
+    if (!student) {
+      return { success: false, error: "Student not found" };
+    }
+
+    const house = houseEnum.enumValues.find((value) => value === data.house);
+    if (data.house && !house) {
+      return { success: false, error: "Invalid house" };
+    }
+
+    // Update user if user fields provided
+    if (data.email || data.name || data.phone || data.address) {
+      await db
+        .update(users)
+        .set({
+          email: data.email,
+          name: data.name,
+          phone: data.phone,
+          address: data.address,
+        })
+        .where(eq(users.id, student.userId));
+    }
+
+    // Update student
+    const updateData: Partial<typeof students.$inferInsert> = {};
+    if (data.classroomId !== undefined) updateData.classroomId = data.classroomId;
+    if (data.rollNumber) updateData.rollNumber = data.rollNumber;
+    if (data.bloodGroup) updateData.bloodGroup = data.bloodGroup;
+    if (data.house !== undefined) updateData.house = house || null;
+
+    const [updatedStudent] = await db
+      .update(students)
+      .set(updateData)
+      .where(eq(students.id, id))
+      .returning();
+
+    return { success: true, data: updatedStudent };
+  } catch (error) {
+    console.error("Error updating student:", error);
+    return { success: false, error: "Failed to update student" };
+  }
+}
+
+export async function deleteStudent(
+  id: string,
+): Promise<{ success: boolean; error?: string }> {
+  try {
+    const session = await auth.api.getSession({
+      headers: await headers(),
+    });
+
+    if (!session?.user || session.user.role !== "admin") {
+      return { success: false, error: "Unauthorized" };
+    }
+
+    const student = await db.query.students.findFirst({
+      where: eq(students.id, id),
+    });
+
+    if (!student) {
+      return { success: false, error: "Student not found" };
+    }
+
+    // Delete student record
+    await db.delete(students).where(eq(students.id, id));
+
+    // Delete user record
+    await db.delete(users).where(eq(users.id, student.userId));
+
+    // Update classroom strength if student was in a classroom
+    if (student.classroomId) {
+      await db
+        .update(classrooms)
+        .set({
+          currentStrength: sql`${classrooms.currentStrength} - 1`,
+        })
+        .where(eq(classrooms.id, student.classroomId));
+    }
+
+    return { success: true };
+  } catch (error) {
+    console.error("Error deleting student:", error);
+    return { success: false, error: "Failed to delete student" };
   }
 }

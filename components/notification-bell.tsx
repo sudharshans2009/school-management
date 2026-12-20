@@ -23,10 +23,10 @@ interface Notification {
   type: string;
   title: string;
   message: string;
-  priority: "low" | "normal" | "high" | "urgent";
-  isRead: boolean;
+  priority: "low" | "normal" | "high" | "urgent" | null;
+  isRead: boolean | null;
   actionUrl: string | null;
-  createdAt: string;
+  createdAt: Date | null;
 }
 
 export function NotificationBell() {
@@ -44,6 +44,7 @@ export function NotificationBell() {
     enabled: !!session?.user?.id,
     refetchInterval: 30000, // Refetch every 30 seconds
   });
+  const count = unreadCount ?? 0;
 
   const { data: recentNotifications } = useQuery<Notification[]>({
     queryKey: ["recent-notifications"],
@@ -51,7 +52,7 @@ export function NotificationBell() {
       if (!session?.user?.id) return [];
       const result = await getNotifications(session.user.id, true);
       if (!result.success) return [];
-      return result.data.slice(0, 5); // Get top 5 unread
+      return result.data?.slice(0, 5) ?? [];
     },
     enabled: !!session?.user?.id,
     refetchInterval: 30000,
@@ -79,7 +80,7 @@ export function NotificationBell() {
     }
   };
 
-  const getPriorityColor = (priority: string) => {
+  const getPriorityColor = (priority: string | null) => {
     switch (priority) {
       case "urgent":
         return "text-red-600";
@@ -99,12 +100,12 @@ export function NotificationBell() {
       <DropdownMenuTrigger asChild>
         <Button variant="ghost" size="icon" className="relative">
           <Bell className="h-5 w-5" />
-          {unreadCount > 0 && (
+          {count > 0 && (
             <Badge
               variant="destructive"
               className="absolute -top-1 -right-1 h-5 w-5 flex items-center justify-center p-0 text-xs"
             >
-              {unreadCount > 9 ? "9+" : unreadCount}
+              {count > 9 ? "9+" : count}
             </Badge>
           )}
         </Button>
@@ -112,9 +113,9 @@ export function NotificationBell() {
       <DropdownMenuContent align="end" className="w-80 sm:w-96">
         <DropdownMenuLabel className="flex items-center justify-between">
           <span>Notifications</span>
-          {unreadCount > 0 && (
+          {count > 0 && (
             <Badge variant="secondary" className="ml-2">
-              {unreadCount} new
+              {count} new
             </Badge>
           )}
         </DropdownMenuLabel>
@@ -145,9 +146,11 @@ export function NotificationBell() {
                       {notification.message}
                     </p>
                     <p className="text-xs text-muted-foreground mt-1">
-                      {formatDistanceToNow(new Date(notification.createdAt), {
-                        addSuffix: true,
-                      })}
+                      {notification.createdAt
+                        ? formatDistanceToNow(notification.createdAt, {
+                            addSuffix: true,
+                          })
+                        : "Unknown date"}
                     </p>
                   </div>
                   {!notification.isRead && (
